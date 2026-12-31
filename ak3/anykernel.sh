@@ -1,55 +1,45 @@
+### AnyKernel3 script for ACK 6.18 on the POCO F4 (munch)
+## AnyKernel3 by osm0sis @ xda-developers
+
 properties() { '
-kernel.string=Marble Kernel for Poco F5 / Redmi Note 12 Turbo
+kernel.string=Munch Kernel 6.18 (SukiSU-Nova + SUSFS + KPM)
 do.devicecheck=1
 do.modules=0
-do.systemless=1
+do.systemless=0
 do.cleanup=1
 do.cleanuponabort=0
-device.name1=marble
-device.name2=marblein
+device.name1=munch
+device.name2=munchin
 supported.versions=
 supported.patchlevels=
+supported.vendorpatchlevels=
 '; }
 
-block=boot;
-is_slot_device=auto;
-ramdisk_compression=auto;
-patch_vbmeta_flag=auto;
+## boot: Image, the ramdisk of the slot stays
+BLOCK=boot;
+IS_SLOT_DEVICE=1;
+SLOT_SELECT=active;
+RAMDISK_COMPRESSION=auto;
+PATCH_VBMETA_FLAG=0;
+NO_MAGISK_CHECK=1;
 
 . tools/ak3-core.sh;
 
-backup_current_boot() {
-  backup_dir="/sdcard/marble-kernel-backup";
-  slot_name="${SLOT:-noslot}";
-  stamp="$(date +%Y%m%d-%H%M%S 2>/dev/null || date +%s)";
-  backup_img="${backup_dir}/boot-marble-${slot_name}-${stamp}.img";
-  backup_txt="${backup_dir}/boot-marble-${slot_name}-${stamp}.txt";
+split_boot;
+flash_boot;
 
-  ui_print " ";
-  ui_print "Backing up current boot image...";
-  mkdir -p "$backup_dir" || abort "Unable to create ${backup_dir}. Aborting...";
+## vendor_boot: dtb, the ramdisk of the slot stays
+BLOCK=vendor_boot;
+reset_ak;
 
-  if [ ! -s "$BOOTIMG" ]; then
-    abort "Dumped boot image is missing. Backup failed; aborting for safety.";
-  fi;
+split_boot;
+patch_cmdline "swiotlb=2048" "";
+patch_cmdline "panic=5" "panic=5";
+patch_cmdline "nmi_watchdog=panic" "";
+patch_cmdline "sysctl.kernel.softlockup_panic=1" "";
+patch_cmdline "ignore_loglevel" "";
+patch_cmdline "log_buf_len=16M" "";
+flash_boot;
 
-  cp -f "$BOOTIMG" "$backup_img" || abort "Unable to save boot backup. Aborting...";
-  {
-    echo "device=marble/marblein";
-    echo "slot=${slot_name}";
-    echo "source_block=${BLOCK}";
-    echo "created=${stamp}";
-    echo "backup=${backup_img}";
-  } > "$backup_txt" 2>/dev/null || true;
-
-  ui_print "Backup saved:";
-  ui_print "  ${backup_img}";
-}
-
-ui_print " ";
-ui_print "Supported devices: marble, marblein";
-ui_print "Current boot image will be backed up before flashing.";
-
-dump_boot;
-backup_current_boot;
-write_boot;
+## dtbo
+flash_generic dtbo;
