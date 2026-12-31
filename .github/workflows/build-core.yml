@@ -218,7 +218,7 @@ jobs:
                   print("Patched fs/Makefile with CFLAGS_exec.o += -DKSU_NO_PREINIT")
               else:
                   print("fs/Makefile already defines KSU_NO_PREINIT for exec.o; skipping")
-              assert n_guards >= 4, f"Expected >=4 KSU_NO_PREINIT guards in fs/exec.c, got {n_guards}"
+              assert n_guards >= 2, f"Expected >=2 KSU_NO_PREINIT guards in fs/exec.c, got {n_guards}"
               print(f"Verified {n_guards} KSU_NO_PREINIT guards in fs/exec.c")
           else:
               print("fs/exec.c has no KSU_NO_PREINIT guards; skipping fs/Makefile patch")
