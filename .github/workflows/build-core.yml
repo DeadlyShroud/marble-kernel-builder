@@ -230,6 +230,23 @@ jobs:
               print("Guarded <linux/static_call.h> for Linux >= 5.10 in kernel_includes.h")
           else:
               print("kernel_includes.h static_call guard already applied or changed; skipping")
+
+          # 6. Use 3-argument access_ok(VERIFY_WRITE, ...) on Linux < 5.0 (4.19) in kpm.c
+          kpm_c = Path("kernel/KernelSU/kernel/extension/kpm/kpm.c")
+          kpt = kpm_c.read_text(encoding="utf-8")
+          old_ao = "    if (!access_ok(u64_to_user_ptr(cmd.result_code), sizeof(result))) return -EFAULT;"
+          new_ao = (
+              "#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 0, 0)\n"
+              "    if (!access_ok(u64_to_user_ptr(cmd.result_code), sizeof(result))) return -EFAULT;\n"
+              "#else\n"
+              "    if (!access_ok(VERIFY_WRITE, u64_to_user_ptr(cmd.result_code), sizeof(result))) return -EFAULT;\n"
+              "#endif"
+          )
+          if old_ao in kpt and "#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 0, 0)" not in kpt:
+              kpm_c.write_text(kpt.replace(old_ao, new_ao, 1), encoding="utf-8")
+              print("Patched kpm.c access_ok() for Linux < 5.0")
+          else:
+              print("kpm.c access_ok() already patched or changed; skipping")
           PY
 
       - name: Configure kernel
