@@ -130,6 +130,44 @@ jobs:
           git -C kernel log -1 --oneline
           ls -la kernel/drivers/kernelsu/
 
+      - name: Patch SukiSU-Nova for Linux 6.18 and SUSFS v2.4.0
+        if: inputs.ksu == 'on'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          # 1. Linux 6.8+ requires const struct lsm_id * for security_add_hooks()
+          lsm = Path("kernel/KernelSU/kernel/hook/lsm_hook.c")
+          t = lsm.read_text(encoding="utf-8")
+          old = '''#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0)
+              security_add_hooks(ksu_hooks, ARRAY_SIZE(ksu_hooks), "ksu");'''
+          new = '''#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 8, 0)
+              static const struct lsm_id ksu_lsmid = {
+                  .name = "ksu",
+                  .id = 912,
+              };
+              security_add_hooks(ksu_hooks, ARRAY_SIZE(ksu_hooks), &ksu_lsmid);
+          #elif LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0)
+              security_add_hooks(ksu_hooks, ARRAY_SIZE(ksu_hooks), "ksu");'''
+          if old in t:
+              lsm.write_text(t.replace(old, new, 1), encoding="utf-8")
+              print("Patched lsm_hook.c for Linux 6.8+ lsm_id")
+          else:
+              print("lsm_hook.c already patched or changed; skipping")
+
+          # 2. Match fs/susfs.c signature: u32 c_type instead of u16 type
+          sep = Path("kernel/KernelSU/kernel/selinux/sepolicy.c")
+          s = sep.read_text(encoding="utf-8")
+          old_sig = "extern int susfs_add_sus_avd_allowed_by_type(u32 s_type, u32 t_type, u16 type, u32 orig_avd_allowed);"
+          new_sig = "extern int susfs_add_sus_avd_allowed_by_type(u32 s_type, u32 t_type, u32 c_type, u32 orig_avd_allowed);"
+          if old_sig in s:
+              sep.write_text(s.replace(old_sig, new_sig, 1), encoding="utf-8")
+              print("Patched sepolicy.c susfs_add_sus_avd_allowed_by_type signature")
+          else:
+              print("sepolicy.c signature already matches or changed; skipping")
+          PY
+
       - name: Configure kernel
         env:
           BASE_DEF: ${{ steps.cfg.outputs.base_defconfig }}
