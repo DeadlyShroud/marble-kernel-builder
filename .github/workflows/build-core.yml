@@ -85,12 +85,14 @@ jobs:
             xz-utils zip zlib1g-dev zstd gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
 
       - name: Restore Neutron Clang cache
-        uses: actions/cache@v4
+        id: clang-cache
+        uses: actions/cache/restore@v4
         with:
           path: ${{ github.workspace }}/clang
           key: toolchain-${{ runner.os }}-neutron-06092026-v1
 
       - name: Fetch Neutron Clang
+        id: fetch-clang
         env:
           NEUTRON_URL: ${{ steps.cfg.outputs.neutron_url }}
         run: |
@@ -105,10 +107,19 @@ jobs:
           test -x "$CLANG_DIR/clang"
           echo "$CLANG_DIR" >> "$GITHUB_PATH"
           "$CLANG_DIR/clang" --version | head -n 1
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Save Neutron Clang cache
+        if: always() && steps.clang-cache.outputs.cache-hit != 'true' && steps.fetch-clang.outputs.ready == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/clang
+          key: toolchain-${{ runner.os }}-neutron-06092026-v1
 
       - name: Restore ccache
+        id: ccache-restore
         if: inputs.enable_ccache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-munch-6.18-${{ inputs.ksu }}-${{ inputs.kpm }}-${{ inputs.lto }}-${{ github.run_id }}
@@ -177,6 +188,23 @@ jobs:
               print("Patched KernelSU Makefile to disable preinit runner when CONFIG_KSU_SUSFS=y")
           else:
               print("KernelSU Makefile already patched or changed; skipping")
+
+          # 4. Define KSU_NO_PREINIT for fs/exec.c so its #ifndef KSU_NO_PREINIT
+          #    guards match KernelSU/kernel/Makefile when preinit is disabled.
+          fs_mk = Path("kernel/fs/Makefile")
+          fmk = fs_mk.read_text(encoding="utf-8")
+          flag_line = "CFLAGS_exec.o += -DKSU_NO_PREINIT"
+          if flag_line not in fmk:
+              assert "exec.o" in fmk, "Expected exec.o entry not found in fs/Makefile"
+              fmk = fmk.rstrip("\n") + "\n\n" + flag_line + "\n"
+              fs_mk.write_text(fmk, encoding="utf-8")
+              print("Patched fs/Makefile with CFLAGS_exec.o += -DKSU_NO_PREINIT")
+          else:
+              print("fs/Makefile already defines KSU_NO_PREINIT for exec.o; skipping")
+          exec_c = Path("kernel/fs/exec.c").read_text(encoding="utf-8")
+          n_guards = exec_c.count("#ifndef KSU_NO_PREINIT")
+          assert n_guards >= 4, f"Expected >=4 KSU_NO_PREINIT guards in fs/exec.c, got {n_guards}"
+          print(f"Verified {n_guards} KSU_NO_PREINIT guards in fs/exec.c")
           PY
 
       - name: Configure kernel
@@ -251,10 +279,28 @@ jobs:
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
             CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
             CC="$CC_BIN" HOSTCC="$HOSTCC_BIN" dtbo.img dtb.img
-          [[ "$ENABLE_CCACHE" == "true" ]] && ccache -s || true
           test -s out/arch/arm64/boot/Image
           test -s out/arch/arm64/boot/dts/qcom/sm8250-xiaomi-munch-base.dtb
           test -s out/arch/arm64/boot/dtbo.img
+
+      - name: Show ccache stats
+        id: ccache-stats
+        if: always() && inputs.enable_ccache
+        run: |
+          ccache -s || true
+          if [[ -d "$CCACHE_DIR" ]]; then
+            du -sh "$CCACHE_DIR" || true
+            echo "has_ccache=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_ccache=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save ccache
+        if: always() && inputs.enable_ccache && steps.ccache-restore.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.has_ccache == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-munch-6.18-${{ inputs.ksu }}-${{ inputs.kpm }}-${{ inputs.lto }}-${{ github.run_id }}
 
       - name: Patch Image with KernelPatch (KPM)
         if: inputs.ksu == 'on' && inputs.kpm == 'on'
