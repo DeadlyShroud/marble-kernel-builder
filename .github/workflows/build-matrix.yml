@@ -11,6 +11,7 @@ on:
         options:
           - "munch-6.18"
           - "e404-4.19"
+          - "munch-7.4"
       source_ref:
         description: "Optional branch/tag/commit override (blank = preset default)"
         required: false
