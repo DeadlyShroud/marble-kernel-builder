@@ -166,6 +166,17 @@ jobs:
               print("Patched sepolicy.c susfs_add_sus_avd_allowed_by_type signature")
           else:
               print("sepolicy.c signature already matches or changed; skipping")
+
+          # 3. Skip preinit runner.elf (unused when CONFIG_KSU_SUSFS=y, and relative $(src) breaks on 6.18 O=out)
+          mk = Path("kernel/KernelSU/kernel/Makefile")
+          m = mk.read_text(encoding="utf-8")
+          old_mk = "ifneq ($(wildcard $(KSU_UAPI_INC)/linux/unistd.h),)"
+          new_mk = "ifneq ($(if $(filter y,$(CONFIG_KSU_SUSFS)),,$(wildcard $(KSU_UAPI_INC)/linux/unistd.h)),)"
+          if old_mk in m:
+              mk.write_text(m.replace(old_mk, new_mk, 1), encoding="utf-8")
+              print("Patched KernelSU Makefile to disable preinit runner when CONFIG_KSU_SUSFS=y")
+          else:
+              print("KernelSU Makefile already patched or changed; skipping")
           PY
 
       - name: Configure kernel
