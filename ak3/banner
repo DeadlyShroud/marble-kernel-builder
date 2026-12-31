@@ -1,6 +1,6 @@
-Munch Kernel 6.18
+Munch Kernel 4.19
 ────────────────────────────────────────
 Device   : POCO F4 / Redmi K40S
 Codename : munch | munchin
-Kernel   : ACK 6.18 (SukiSU-Nova + SUSFS + KPM)
+Kernel   : SM8250 4.19 (SukiSU-Nova + SUSFS + KPM)
 ────────────────────────────────────────

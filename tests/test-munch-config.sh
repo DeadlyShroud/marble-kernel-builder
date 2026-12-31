@@ -9,14 +9,10 @@ python3 -m json.tool config/kernel-sources.json >/dev/null
 python3 - <<'PY'
 import json
 data = json.load(open("config/kernel-sources.json", encoding="utf-8"))
-assert set(data.keys()) == {"munch-6.18", "e404-4.19", "munch-7.4"}, list(data.keys())
-assert data["munch-6.18"]["repo"] == "DeadlyShroud/kernel_munch-6.18"
-assert data["munch-6.18"]["default_ref"] == "android17-6.18"
+assert set(data.keys()) == {"e404-4.19"}, list(data.keys())
 assert data["e404-4.19"]["repo"] == "DeadlyShroud/xiaomi_sm8250_kernel_e404_fork"
 assert data["e404-4.19"]["default_ref"] == "stable-beta"
-assert data["munch-7.4"]["repo"] == "DeadlyShroud/android_kernel_xiaomi_munch"
-assert data["munch-7.4"]["default_ref"] == "7.4-stable"
-print("  OK: config/kernel-sources.json targets munch-6.18, e404-4.19, and munch-7.4")
+print("  OK: config/kernel-sources.json targets e404-4.19 only")
 PY
 
 echo "==> Checking shell syntax..."
@@ -27,7 +23,7 @@ echo "  OK: shell syntax valid"
 echo "==> Checking config/munch.env..."
 # shellcheck source=/dev/null
 source config/munch.env
-for v in SOURCE_REPO_DEFAULT SOURCE_REF_DEFAULT NEUTRON_CLANG_URL KERNELPATCH_BASE_URL KPIMG_SHA256 KPTOOLS_SHA256; do
+for v in SOURCE_PRESET_DEFAULT SOURCE_REPO_DEFAULT SOURCE_REF_DEFAULT NEUTRON_CLANG_URL KERNELPATCH_BASE_URL KPIMG_SHA256 KPTOOLS_SHA256; do
   [[ -n "${!v:-}" ]] || { echo "FAIL: missing $v"; exit 1; }
 done
 echo "  OK: config/munch.env valid"
@@ -42,4 +38,4 @@ else
   echo "  SKIP: PyYAML not installed locally"
 fi
 
-echo "All munch-6.18 preflight checks passed."
+echo "All e404-4.19 preflight checks passed."

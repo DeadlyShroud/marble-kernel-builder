@@ -155,33 +155,14 @@ jobs:
           git -C kernel log -1 --oneline
           ls -la kernel/drivers/kernelsu/
 
-      - name: Patch SukiSU-Nova for Linux and SUSFS v2.4.0
+      - name: Patch SukiSU-Nova for Linux 4.19 and SUSFS v2.4.0
         if: inputs.ksu == 'on' && steps.cfg.outputs.in_tree_ksu == 'true'
         run: |
           set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
 
-          # 1. Linux 6.8+ requires const struct lsm_id * for security_add_hooks()
-          lsm = Path("kernel/KernelSU/kernel/hook/lsm_hook.c")
-          t = lsm.read_text(encoding="utf-8")
-          old = '''#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0)
-              security_add_hooks(ksu_hooks, ARRAY_SIZE(ksu_hooks), "ksu");'''
-          new = '''#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 8, 0)
-              static const struct lsm_id ksu_lsmid = {
-                  .name = "ksu",
-                  .id = 912,
-              };
-              security_add_hooks(ksu_hooks, ARRAY_SIZE(ksu_hooks), &ksu_lsmid);
-          #elif LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0)
-              security_add_hooks(ksu_hooks, ARRAY_SIZE(ksu_hooks), "ksu");'''
-          if old in t:
-              lsm.write_text(t.replace(old, new, 1), encoding="utf-8")
-              print("Patched lsm_hook.c for Linux 6.8+ lsm_id")
-          else:
-              print("lsm_hook.c already patched or changed; skipping")
-
-          # 2. Match fs/susfs.c signature: u32 c_type instead of u16 type
+          # 1. Match fs/susfs.c signature: u32 c_type instead of u16 type
           sep = Path("kernel/KernelSU/kernel/selinux/sepolicy.c")
           s = sep.read_text(encoding="utf-8")
           old_sig = "extern int susfs_add_sus_avd_allowed_by_type(u32 s_type, u32 t_type, u16 type, u32 orig_avd_allowed);"
@@ -192,7 +173,7 @@ jobs:
           else:
               print("sepolicy.c signature already matches or changed; skipping")
 
-          # 3. Skip preinit runner.elf (unused when CONFIG_KSU_SUSFS=y, and relative $(src) breaks on 6.18 O=out)
+          # 2. Skip preinit runner.elf (unused when CONFIG_KSU_SUSFS=y)
           mk = Path("kernel/KernelSU/kernel/Makefile")
           m = mk.read_text(encoding="utf-8")
           old_mk = "ifneq ($(wildcard $(KSU_UAPI_INC)/linux/unistd.h),)"
@@ -203,7 +184,7 @@ jobs:
           else:
               print("KernelSU Makefile already patched or changed; skipping")
 
-          # 4. Define KSU_NO_PREINIT for fs/exec.c when it contains #ifndef KSU_NO_PREINIT
+          # 3. Define KSU_NO_PREINIT for fs/exec.c when it contains #ifndef KSU_NO_PREINIT
           #    guards so they match KernelSU/kernel/Makefile when preinit is disabled.
           exec_c = Path("kernel/fs/exec.c").read_text(encoding="utf-8")
           n_guards = exec_c.count("#ifndef KSU_NO_PREINIT")
@@ -223,7 +204,7 @@ jobs:
           else:
               print("fs/exec.c has no KSU_NO_PREINIT guards; skipping fs/Makefile patch")
 
-          # 5. Guard unused <linux/static_call.h> include for Linux < 5.10 (4.19)
+          # 4. Guard unused <linux/static_call.h> include for Linux < 5.10 (4.19)
           ki = Path("kernel/KernelSU/kernel/kernel_includes.h")
           kt = ki.read_text(encoding="utf-8")
           old_inc = "#include <linux/static_call.h>"
@@ -234,7 +215,7 @@ jobs:
           else:
               print("kernel_includes.h static_call guard already applied or changed; skipping")
 
-          # 6. Use 3-argument access_ok(VERIFY_WRITE, ...) on Linux < 5.0 (4.19) in kpm.c
+          # 5. Use 3-argument access_ok(VERIFY_WRITE, ...) on Linux < 5.0 (4.19) in kpm.c
           kpm_c = Path("kernel/KernelSU/kernel/extension/kpm/kpm.c")
           kpt = kpm_c.read_text(encoding="utf-8")
           old_ao = "    if (!access_ok(u64_to_user_ptr(cmd.result_code), sizeof(result))) return -EFAULT;"
@@ -342,23 +323,10 @@ jobs:
           if [[ -n "$COMPAT_CC" ]]; then
             MAKE_ARGS+=(CROSS_COMPILE_COMPAT="$COMPAT_CC")
           fi
-          if [[ "$BUILD_MODE" == "mainline_74" ]]; then
-            make "${MAKE_ARGS[@]}" -j"$(nproc)" Image dtbs modules
-            test -s out/arch/arm64/boot/Image
-            test -s out/arch/arm64/boot/dts/qcom/sm8250-xiaomi-munch.dtb
-            test -s out/arch/arm64/boot/dts/qcom/sm8250-xiaomi-munch-overlay.dtbo
-          elif [[ "$DEFCONFIG_MODE" == "gki_fragments" ]]; then
-            make "${MAKE_ARGS[@]}" -j"$(nproc)" Image dtbs
-            make "${MAKE_ARGS[@]}" dtbo.img dtb.img
-            test -s out/arch/arm64/boot/Image
-            test -s out/arch/arm64/boot/dts/qcom/sm8250-xiaomi-munch-base.dtb
-            test -s out/arch/arm64/boot/dtbo.img
-          else
-            make "${MAKE_ARGS[@]}" -j"$(nproc)"
-            test -s out/arch/arm64/boot/Image
-            test -s out/arch/arm64/boot/dtb
-            test -s out/arch/arm64/boot/dtbo.img
-          fi
+          make "${MAKE_ARGS[@]}" -j"$(nproc)"
+          test -s out/arch/arm64/boot/Image
+          test -s out/arch/arm64/boot/dtb
+          test -s out/arch/arm64/boot/dtbo.img
 
       - name: Show ccache stats
         id: ccache-stats
@@ -418,80 +386,12 @@ jobs:
           fi
           ZIP_NAME="${KERNEL_SOURCE}-${KTAG}-${KERNEL_SHA}-$(date -u +%Y%m%d-%H%M).zip"
 
-          if [[ "$AK3_MODE" == "osm0sis_74" ]]; then
-            git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git ak3pack
-            cat > ak3pack/anykernel.sh <<'AK3EOF'
-          # AnyKernel3 Ramdisk Mod Script
-          # osm0sis @ xda-developers
-          properties() { '
-          kernel.string=munch mainline 7.4
-          do.devicecheck=1
-          do.modules=1
-          do.systemless=0
-          do.cleanup=1
-          do.cleanuponabort=0
-          device.name1=munch
-          device.name2=munchin
-          supported.versions=
-          supported.patchlevels=
-          '; }
-          BLOCK=/dev/block/bootdevice/by-name/boot;
-          IS_SLOT_DEVICE=1;
-          RAMDISK_COMPRESSION=auto;
-          PATCH_VBMETA_FLAG=auto;
-          . tools/ak3-core.sh;
-          dump_boot;
-          write_boot;
-          ui_print "Installing to vendor_boot partition...";
-          BLOCK=/dev/block/bootdevice/by-name/vendor_boot;
-          reset_ak;
-          dump_boot;
-          write_boot;
-          AK3EOF
-            sed -i 's/^          //' ak3pack/anykernel.sh
-            cp -v kernel/out/arch/arm64/boot/Image ak3pack/Image
-            cp -v kernel/out/arch/arm64/boot/dts/qcom/sm8250-xiaomi-munch.dtb ak3pack/dtb
-            python3 - kernel/out/arch/arm64/boot/dts/qcom/sm8250-xiaomi-munch-overlay.dtbo ak3pack/dtbo.img <<'PYEOF'
-          import struct, sys
-          ov = open(sys.argv[1], 'rb').read()
-          page = 4096
-          header = struct.pack('>IIIIIIII', 0xd7b7ab1e, 0, 32, 32, 1, 32, page, 0)
-          entry = struct.pack('>IIIIIIII', len(ov), 64, 0, 0, 0, 0, 0, 0)
-          img = header + entry + ov
-          img += b'\0' * (((len(img) + page - 1) // page) * page - len(img))
-          img = img[:4] + struct.pack('>I', len(img)) + img[8:]
-          open(sys.argv[2], 'wb').write(img)
-          PYEOF
-            MOD_STAGE="$GITHUB_WORKSPACE/kernel/out/modules-staging"
-            rm -rf "$MOD_STAGE" ak3pack/modules
-            make -C kernel O=out ARCH=arm64 LLVM=1 modules_install \
-              INSTALL_MOD_PATH="$MOD_STAGE" INSTALL_MOD_STRIP=1 >/dev/null
-            mkdir -p ak3pack/modules/vendor_dlkm/lib/modules
-            find "$MOD_STAGE" -name '*.ko' -exec cp {} ak3pack/modules/vendor_dlkm/lib/modules/ \;
-            for f in modules.dep modules.alias modules.softdep modules.symbols; do
-              find "$MOD_STAGE" -name "$f" -exec cp {} ak3pack/modules/vendor_dlkm/lib/modules/ \;
-            done
-            echo "Modules packaged: $(find ak3pack/modules -name '*.ko' | wc -l)"
-            (cd ak3pack && zip -r9 "../release/${ZIP_NAME}" META-INF tools Image dtb dtbo.img anykernel.sh modules)
-          elif [[ "$AK3_MODE" == "kvsnr113" ]]; then
-            git clone --depth=1 https://github.com/kvsnr113/AnyKernel3.git ak3pack
-            cp -v kernel/out/arch/arm64/boot/Image ak3pack/MUNCH-Image
-            cp -v kernel/out/arch/arm64/boot/dtb ak3pack/MUNCH-dtb
-            cp -v kernel/out/arch/arm64/boot/dtbo.img ak3pack/MUNCH-dtbo.img
-            sed -i "s/^kernel.string=.*/kernel.string=Munch ${KVER} (SukiSU-Nova+SUSFS+KPM) ${KERNEL_SHA}/" ak3pack/anykernel.sh
-            (cd ak3pack && zip -r9 "../release/${ZIP_NAME}" META-INF tools MUNCH-* anykernel.sh)
-          else
-            BASE_DTB="$(find kernel/out/arch/arm64/boot/dts/qcom -name '*munch*base*.dtb' | head -n 1)"
-            test -n "$BASE_DTB"
-            python3 -c "import struct,sys; d=open('kernel/out/arch/arm64/boot/dtbo.img','rb').read(64); h=struct.unpack('>8I',d[:32]); e=struct.unpack('>8I',d[32:64]); print(f'dtbo.img magic={h[0]:#x} entries={h[4]} total={h[1]} data_offset={e[1]}'); sys.exit(0 if h[0]==0xD7B7AB1E and h[4]==1 and e[1]==64 else 1)"
-            cp -r kernel/packaging/ak3/. ak3pack/
-            cp -v kernel/out/arch/arm64/boot/Image ak3pack/Image
-            cp -v "$BASE_DTB" ak3pack/dtb
-            cp -v kernel/out/arch/arm64/boot/dtbo.img ak3pack/dtbo.img
-            cp -v ak3/banner ak3pack/banner
-            sed -i "s/^kernel.string=.*/kernel.string=Munch ${KVER} (SukiSU-Nova+SUSFS+KPM) ${KERNEL_SHA}/" ak3pack/anykernel.sh
-            (cd ak3pack && zip -r9 "../release/${ZIP_NAME}" .)
-          fi
+          git clone --depth=1 https://github.com/kvsnr113/AnyKernel3.git ak3pack
+          cp -v kernel/out/arch/arm64/boot/Image ak3pack/MUNCH-Image
+          cp -v kernel/out/arch/arm64/boot/dtb ak3pack/MUNCH-dtb
+          cp -v kernel/out/arch/arm64/boot/dtbo.img ak3pack/MUNCH-dtbo.img
+          sed -i "s/^kernel.string=.*/kernel.string=Munch ${KVER} (SukiSU-Nova+SUSFS+KPM) ${KERNEL_SHA}/" ak3pack/anykernel.sh
+          (cd ak3pack && zip -r9 "../release/${ZIP_NAME}" META-INF tools MUNCH-* anykernel.sh)
 
           sha256sum "release/${ZIP_NAME}" > "release/${ZIP_NAME}.sha256"
           echo "ZIP_NAME=${ZIP_NAME}" >> "$GITHUB_ENV"

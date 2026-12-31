@@ -1,4 +1,4 @@
-name: Build Munch Kernel
+name: Build Munch Kernel (4.19)
 
 on:
   workflow_dispatch:
@@ -7,13 +7,11 @@ on:
         description: "Kernel preset to build"
         required: true
         type: choice
-        default: "munch-6.18"
+        default: "e404-4.19"
         options:
-          - "munch-6.18"
           - "e404-4.19"
-          - "munch-7.4"
       source_ref:
-        description: "Optional branch/tag/commit override (blank = preset default)"
+        description: "Optional branch/tag/commit override (blank = stable-beta)"
         required: false
         type: string
         default: ""
