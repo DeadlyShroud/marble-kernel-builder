@@ -54,10 +54,10 @@
     "build_mode": "mainline_74",
     "ak3_mode": "osm0sis_74",
     "recommended_toolchain": "neutron-06092026",
-    "in_tree_ksu": false,
-    "ksu_flavor": "none",
-    "susfs_version": "none",
-    "supports_kpm": false,
-    "notes": "Experimental mainline Linux 7.4.0 tree (candyceline 7.4-stable) with vendor_dlkm modules. Back up boot, vendor_boot, and dtbo and test via fastboot boot before flashing."
+    "in_tree_ksu": true,
+    "ksu_flavor": "SukiSU-Nova (builtin)",
+    "susfs_version": "v2.4.0",
+    "supports_kpm": true,
+    "notes": "Experimental mainline Linux 7.4.0 tree (candyceline 7.4-stable) with SukiSU-Nova, SUSFS v2.4.0, KPM, SHA-512 module signing, and vendor_dlkm modules. Back up boot, vendor_boot, and dtbo and test via fastboot boot before flashing."
   }
 }
