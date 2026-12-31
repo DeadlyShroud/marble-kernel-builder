@@ -219,6 +219,17 @@ jobs:
               print(f"Verified {n_guards} KSU_NO_PREINIT guards in fs/exec.c")
           else:
               print("fs/exec.c has no KSU_NO_PREINIT guards; skipping fs/Makefile patch")
+
+          # 5. Guard unused <linux/static_call.h> include for Linux < 5.10 (4.19)
+          ki = Path("kernel/KernelSU/kernel/kernel_includes.h")
+          kt = ki.read_text(encoding="utf-8")
+          old_inc = "#include <linux/static_call.h>"
+          new_inc = "#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n#include <linux/static_call.h>\n#endif"
+          if old_inc in kt and new_inc not in kt:
+              ki.write_text(kt.replace(old_inc, new_inc, 1), encoding="utf-8")
+              print("Guarded <linux/static_call.h> for Linux >= 5.10 in kernel_includes.h")
+          else:
+              print("kernel_includes.h static_call guard already applied or changed; skipping")
           PY
 
       - name: Configure kernel
