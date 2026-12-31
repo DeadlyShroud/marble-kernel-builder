@@ -1,13 +1,21 @@
-name: Build Munch Kernel (6.18)
+name: Build Munch Kernel
 
 on:
   workflow_dispatch:
     inputs:
+      kernel_source:
+        description: "Kernel preset to build"
+        required: true
+        type: choice
+        default: "munch-6.18"
+        options:
+          - "munch-6.18"
+          - "e404-4.19"
       source_ref:
-        description: "Branch/tag/commit for DeadlyShroud/kernel_munch-6.18"
+        description: "Optional branch/tag/commit override (blank = preset default)"
         required: false
         type: string
-        default: "android17-6.18"
+        default: ""
       ksu:
         description: "SukiSU-Nova + SUSFS v2.4.0 in-kernel"
         required: false
@@ -54,7 +62,7 @@ jobs:
     permissions:
       contents: write
     with:
-      kernel_source: "munch-6.18"
+      kernel_source: ${{ inputs.kernel_source }}
       source_ref: ${{ inputs.source_ref }}
       ksu: ${{ inputs.ksu }}
       kpm: ${{ inputs.kpm }}

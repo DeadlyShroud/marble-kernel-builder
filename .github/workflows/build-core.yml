@@ -1,4 +1,4 @@
-name: Reusable Munch 6.18 Kernel Build
+name: Reusable Munch Kernel Build
 
 on:
   workflow_call:
@@ -9,7 +9,7 @@ on:
       source_ref:
         required: false
         type: string
-        default: "android17-6.18"
+        default: ""
       ksu:
         required: false
         type: string
@@ -33,7 +33,7 @@ on:
 
 jobs:
   build:
-    name: "munch-6.18 / ksu=${{ inputs.ksu }} / kpm=${{ inputs.kpm }}"
+    name: "${{ inputs.kernel_source }} / ksu=${{ inputs.ksu }} / kpm=${{ inputs.kpm }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     permissions:
@@ -51,7 +51,7 @@ jobs:
       - name: Checkout builder
         uses: actions/checkout@v4
 
-      - name: Load munch-6.18 metadata
+      - name: Load kernel preset metadata
         id: cfg
         run: |
           set -euo pipefail
@@ -66,8 +66,12 @@ jobs:
           ref = ref_override.strip() or e["default_ref"]
           print(f"repo={e['repo']}")
           print(f"ref={ref}")
+          print(f"kernel_version={e['kernel_version']}")
+          print(f"defconfig_mode={e['defconfig_mode']}")
           print(f"base_defconfig={e['base_defconfig']}")
-          print(f"fragments={' '.join(e['config_fragments'])}")
+          print(f"fragments={' '.join(e.get('config_fragments', []))}")
+          print(f"cross_compile_compat={e.get('cross_compile_compat', '')}")
+          print(f"ak3_mode={e.get('ak3_mode', 'in_tree')}")
           PY
           {
             echo "neutron_url=${NEUTRON_CLANG_URL}"
@@ -77,12 +81,19 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Install build dependencies
+        env:
+          COMPAT_CC: ${{ steps.cfg.outputs.cross_compile_compat }}
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            bc bison build-essential ccache curl dwarves flex git \
-            kmod libdw-dev libelf-dev libssl-dev lld python3 rsync tar unzip \
+          PKGS=(
+            bc bison build-essential ccache curl dwarves flex git
+            kmod libdw-dev libelf-dev libssl-dev lld python3 rsync tar unzip
             xz-utils zip zlib1g-dev zstd gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+          )
+          if [[ -n "$COMPAT_CC" ]]; then
+            PKGS+=(gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi)
+          fi
+          sudo apt-get install -y --no-install-recommends "${PKGS[@]}"
 
       - name: Restore Neutron Clang cache
         id: clang-cache
@@ -122,13 +133,13 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-munch-6.18-${{ inputs.ksu }}-${{ inputs.kpm }}-${{ inputs.lto }}-${{ github.run_id }}
+          key: ccache-${{ inputs.kernel_source }}-${{ inputs.ksu }}-${{ inputs.kpm }}-${{ inputs.lto }}-${{ github.run_id }}
           restore-keys: |
-            ccache-munch-6.18-${{ inputs.ksu }}-${{ inputs.kpm }}-${{ inputs.lto }}-
-            ccache-munch-6.18-${{ inputs.ksu }}-
-            ccache-munch-6.18-
+            ccache-${{ inputs.kernel_source }}-${{ inputs.ksu }}-${{ inputs.kpm }}-${{ inputs.lto }}-
+            ccache-${{ inputs.kernel_source }}-${{ inputs.ksu }}-
+            ccache-${{ inputs.kernel_source }}-
 
-      - name: Checkout kernel_munch-6.18 with SukiSU-Nova submodule
+      - name: Checkout kernel source with SukiSU-Nova submodule
         env:
           KREPO: ${{ steps.cfg.outputs.repo }}
           KREF: ${{ steps.cfg.outputs.ref }}
@@ -141,7 +152,7 @@ jobs:
           git -C kernel log -1 --oneline
           ls -la kernel/drivers/kernelsu/
 
-      - name: Patch SukiSU-Nova for Linux 6.18 and SUSFS v2.4.0
+      - name: Patch SukiSU-Nova for Linux and SUSFS v2.4.0
         if: inputs.ksu == 'on'
         run: |
           set -euo pipefail
@@ -189,26 +200,30 @@ jobs:
           else:
               print("KernelSU Makefile already patched or changed; skipping")
 
-          # 4. Define KSU_NO_PREINIT for fs/exec.c so its #ifndef KSU_NO_PREINIT
-          #    guards match KernelSU/kernel/Makefile when preinit is disabled.
-          fs_mk = Path("kernel/fs/Makefile")
-          fmk = fs_mk.read_text(encoding="utf-8")
-          flag_line = "CFLAGS_exec.o += -DKSU_NO_PREINIT"
-          if flag_line not in fmk:
-              assert "exec.o" in fmk, "Expected exec.o entry not found in fs/Makefile"
-              fmk = fmk.rstrip("\n") + "\n\n" + flag_line + "\n"
-              fs_mk.write_text(fmk, encoding="utf-8")
-              print("Patched fs/Makefile with CFLAGS_exec.o += -DKSU_NO_PREINIT")
-          else:
-              print("fs/Makefile already defines KSU_NO_PREINIT for exec.o; skipping")
+          # 4. Define KSU_NO_PREINIT for fs/exec.c when it contains #ifndef KSU_NO_PREINIT
+          #    guards so they match KernelSU/kernel/Makefile when preinit is disabled.
           exec_c = Path("kernel/fs/exec.c").read_text(encoding="utf-8")
           n_guards = exec_c.count("#ifndef KSU_NO_PREINIT")
-          assert n_guards >= 4, f"Expected >=4 KSU_NO_PREINIT guards in fs/exec.c, got {n_guards}"
-          print(f"Verified {n_guards} KSU_NO_PREINIT guards in fs/exec.c")
+          if n_guards > 0:
+              fs_mk = Path("kernel/fs/Makefile")
+              fmk = fs_mk.read_text(encoding="utf-8")
+              flag_line = "CFLAGS_exec.o += -DKSU_NO_PREINIT"
+              if flag_line not in fmk:
+                  assert "exec.o" in fmk, "Expected exec.o entry not found in fs/Makefile"
+                  fmk = fmk.rstrip("\n") + "\n\n" + flag_line + "\n"
+                  fs_mk.write_text(fmk, encoding="utf-8")
+                  print("Patched fs/Makefile with CFLAGS_exec.o += -DKSU_NO_PREINIT")
+              else:
+                  print("fs/Makefile already defines KSU_NO_PREINIT for exec.o; skipping")
+              assert n_guards >= 4, f"Expected >=4 KSU_NO_PREINIT guards in fs/exec.c, got {n_guards}"
+              print(f"Verified {n_guards} KSU_NO_PREINIT guards in fs/exec.c")
+          else:
+              print("fs/exec.c has no KSU_NO_PREINIT guards; skipping fs/Makefile patch")
           PY
 
       - name: Configure kernel
         env:
+          DEFCONFIG_MODE: ${{ steps.cfg.outputs.defconfig_mode }}
           BASE_DEF: ${{ steps.cfg.outputs.base_defconfig }}
           FRAGS: ${{ steps.cfg.outputs.fragments }}
         run: |
@@ -223,11 +238,13 @@ jobs:
           make O=out ARCH=arm64 LLVM=1 CLANG_TRIPLE=aarch64-linux-gnu- \
             CC="$CC_BIN" HOSTCC="$HOSTCC_BIN" "$BASE_DEF"
 
-          FRAG_LIST=()
-          for f in $FRAGS; do
-            FRAG_LIST+=("arch/arm64/configs/$f")
-          done
-          scripts/kconfig/merge_config.sh -m -O out out/.config "${FRAG_LIST[@]}"
+          if [[ "$DEFCONFIG_MODE" == "gki_fragments" && -n "$FRAGS" ]]; then
+            FRAG_LIST=()
+            for f in $FRAGS; do
+              FRAG_LIST+=("arch/arm64/configs/$f")
+            done
+            scripts/kconfig/merge_config.sh -m -O out out/.config "${FRAG_LIST[@]}"
+          fi
 
           if [[ "$KSU_FEATURE" == "off" ]]; then
             printf '# CONFIG_KSU is not set\n# CONFIG_KPM is not set\n' > "$RUNNER_TEMP/override.fragment"
@@ -265,6 +282,9 @@ jobs:
           grep -E '^CONFIG_(KSU|KPM|MODULES|MODULE_|MODVERSIONS)|^# CONFIG_MODULE_(FORCE_LOAD|SIG_FORCE) is not set' out/.config || true
 
       - name: Build kernel
+        env:
+          DEFCONFIG_MODE: ${{ steps.cfg.outputs.defconfig_mode }}
+          COMPAT_CC: ${{ steps.cfg.outputs.cross_compile_compat }}
         run: |
           set -euo pipefail
           cd kernel
@@ -273,15 +293,27 @@ jobs:
           if [[ "$ENABLE_CCACHE" == "true" ]]; then
             CC_BIN="ccache clang"; HOSTCC_BIN="ccache gcc"
           fi
-          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-            CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
-            CC="$CC_BIN" HOSTCC="$HOSTCC_BIN" -j"$(nproc)" Image dtbs
-          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-            CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
-            CC="$CC_BIN" HOSTCC="$HOSTCC_BIN" dtbo.img dtb.img
-          test -s out/arch/arm64/boot/Image
-          test -s out/arch/arm64/boot/dts/qcom/sm8250-xiaomi-munch-base.dtb
-          test -s out/arch/arm64/boot/dtbo.img
+          MAKE_ARGS=(
+            O=out ARCH=arm64 LLVM=1 LLVM_IAS=1
+            CLANG_TRIPLE=aarch64-linux-gnu-
+            CROSS_COMPILE=aarch64-linux-gnu-
+            CC="$CC_BIN" HOSTCC="$HOSTCC_BIN"
+          )
+          if [[ -n "$COMPAT_CC" ]]; then
+            MAKE_ARGS+=(CROSS_COMPILE_COMPAT="$COMPAT_CC")
+          fi
+          if [[ "$DEFCONFIG_MODE" == "gki_fragments" ]]; then
+            make "${MAKE_ARGS[@]}" -j"$(nproc)" Image dtbs
+            make "${MAKE_ARGS[@]}" dtbo.img dtb.img
+            test -s out/arch/arm64/boot/Image
+            test -s out/arch/arm64/boot/dts/qcom/sm8250-xiaomi-munch-base.dtb
+            test -s out/arch/arm64/boot/dtbo.img
+          else
+            make "${MAKE_ARGS[@]}" -j"$(nproc)"
+            test -s out/arch/arm64/boot/Image
+            test -s out/arch/arm64/boot/dtb
+            test -s out/arch/arm64/boot/dtbo.img
+          fi
 
       - name: Show ccache stats
         id: ccache-stats
@@ -300,7 +332,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-munch-6.18-${{ inputs.ksu }}-${{ inputs.kpm }}-${{ inputs.lto }}-${{ github.run_id }}
+          key: ccache-${{ inputs.kernel_source }}-${{ inputs.ksu }}-${{ inputs.kpm }}-${{ inputs.lto }}-${{ github.run_id }}
 
       - name: Patch Image with KernelPatch (KPM)
         if: inputs.ksu == 'on' && inputs.kpm == 'on'
@@ -320,36 +352,52 @@ jobs:
           echo "KPM KernelPatch 0.14.0 applied cleanly."
 
       - name: Package AnyKernel3 ZIP
+        env:
+          AK3_MODE: ${{ steps.cfg.outputs.ak3_mode }}
+          KVER: ${{ steps.cfg.outputs.kernel_version }}
+          KREPO: ${{ steps.cfg.outputs.repo }}
+          KREF: ${{ steps.cfg.outputs.ref }}
         run: |
           set -euo pipefail
-          BASE_DTB="$(find kernel/out/arch/arm64/boot/dts/qcom -name '*munch*base*.dtb' | head -n 1)"
-          test -n "$BASE_DTB"
-          python3 -c "import struct,sys; d=open('kernel/out/arch/arm64/boot/dtbo.img','rb').read(64); h=struct.unpack('>8I',d[:32]); e=struct.unpack('>8I',d[32:64]); print(f'dtbo.img magic={h[0]:#x} entries={h[4]} total={h[1]} data_offset={e[1]}'); sys.exit(0 if h[0]==0xD7B7AB1E and h[4]==1 and e[1]==64 else 1)"
           rm -rf ak3pack release
           mkdir -p ak3pack release
-          cp -r kernel/packaging/ak3/. ak3pack/
-          cp -v kernel/out/arch/arm64/boot/Image ak3pack/Image
-          cp -v "$BASE_DTB" ak3pack/dtb
-          cp -v kernel/out/arch/arm64/boot/dtbo.img ak3pack/dtbo.img
-          cp -v ak3/banner ak3pack/banner
-          KTAG="ksu-${KSU_FEATURE}-kpm-${KPM_FEATURE}"
-          sed -i "s/^kernel.string=.*/kernel.string=Munch 6.18 (SukiSU-Nova+SUSFS+KPM) ${KERNEL_SHA}/" ak3pack/anykernel.sh
-          ZIP_NAME="munch-6.18-sukisu-nova-susfs-kpm-${KERNEL_SHA}-$(date -u +%Y%m%d-%H%M).zip"
+          KTAG="sukisu-nova-susfs-kpm"
           if [[ "$KSU_FEATURE" == "off" ]]; then
-            ZIP_NAME="munch-6.18-noksu-${KERNEL_SHA}-$(date -u +%Y%m%d-%H%M).zip"
+            KTAG="noksu"
           elif [[ "$KPM_FEATURE" == "off" ]]; then
-            ZIP_NAME="munch-6.18-sukisu-nova-susfs-${KERNEL_SHA}-$(date -u +%Y%m%d-%H%M).zip"
+            KTAG="sukisu-nova-susfs"
           fi
-          (cd ak3pack && zip -r9 "../release/${ZIP_NAME}" .)
+          ZIP_NAME="${KERNEL_SOURCE}-${KTAG}-${KERNEL_SHA}-$(date -u +%Y%m%d-%H%M).zip"
+
+          if [[ "$AK3_MODE" == "kvsnr113" ]]; then
+            git clone --depth=1 https://github.com/kvsnr113/AnyKernel3.git ak3pack
+            cp -v kernel/out/arch/arm64/boot/Image ak3pack/MUNCH-Image
+            cp -v kernel/out/arch/arm64/boot/dtb ak3pack/MUNCH-dtb
+            cp -v kernel/out/arch/arm64/boot/dtbo.img ak3pack/MUNCH-dtbo.img
+            sed -i "s/^kernel.string=.*/kernel.string=Munch ${KVER} (SukiSU-Nova+SUSFS+KPM) ${KERNEL_SHA}/" ak3pack/anykernel.sh
+            (cd ak3pack && zip -r9 "../release/${ZIP_NAME}" META-INF tools MUNCH-* anykernel.sh)
+          else
+            BASE_DTB="$(find kernel/out/arch/arm64/boot/dts/qcom -name '*munch*base*.dtb' | head -n 1)"
+            test -n "$BASE_DTB"
+            python3 -c "import struct,sys; d=open('kernel/out/arch/arm64/boot/dtbo.img','rb').read(64); h=struct.unpack('>8I',d[:32]); e=struct.unpack('>8I',d[32:64]); print(f'dtbo.img magic={h[0]:#x} entries={h[4]} total={h[1]} data_offset={e[1]}'); sys.exit(0 if h[0]==0xD7B7AB1E and h[4]==1 and e[1]==64 else 1)"
+            cp -r kernel/packaging/ak3/. ak3pack/
+            cp -v kernel/out/arch/arm64/boot/Image ak3pack/Image
+            cp -v "$BASE_DTB" ak3pack/dtb
+            cp -v kernel/out/arch/arm64/boot/dtbo.img ak3pack/dtbo.img
+            cp -v ak3/banner ak3pack/banner
+            sed -i "s/^kernel.string=.*/kernel.string=Munch ${KVER} (SukiSU-Nova+SUSFS+KPM) ${KERNEL_SHA}/" ak3pack/anykernel.sh
+            (cd ak3pack && zip -r9 "../release/${ZIP_NAME}" .)
+          fi
+
           sha256sum "release/${ZIP_NAME}" > "release/${ZIP_NAME}.sha256"
           echo "ZIP_NAME=${ZIP_NAME}" >> "$GITHUB_ENV"
           cat "release/${ZIP_NAME}.sha256"
           {
-            echo "### Munch 6.18 Build Summary"
+            echo "### ${KERNEL_SOURCE} Build Summary"
             echo ""
             echo "| Field | Value |"
             echo "| --- | --- |"
-            echo "| Kernel | \`DeadlyShroud/kernel_munch-6.18@${SOURCE_REF_INPUT}\` (\`${KERNEL_SHA}\`) |"
+            echo "| Kernel | \`${KREPO}@${KREF}\` (\`${KERNEL_SHA}\`) |"
             echo "| SukiSU-Nova | \`${KSU_FEATURE}\` (\`${KSU_SHA}\`) |"
             echo "| SUSFS | \`v2.4.0\` (when \`ksu=on\`) |"
             echo "| KPM | \`${KPM_FEATURE}\` (KernelPatch \`0.14.0\`) |"
@@ -361,7 +409,7 @@ jobs:
       - name: Upload flashable ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: munch-6.18-flashable-${{ github.run_number }}
+          name: ${{ inputs.kernel_source }}-flashable-${{ github.run_number }}
           path: release/*
           if-no-files-found: error
           retention-days: 14
@@ -369,7 +417,7 @@ jobs:
       - name: Upload debug artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: munch-6.18-debug-${{ github.run_number }}
+          name: ${{ inputs.kernel_source }}-debug-${{ github.run_number }}
           path: |
             kernel/out/vmlinux
             kernel/out/System.map
@@ -382,9 +430,10 @@ jobs:
         if: inputs.create_draft_release
         env:
           GH_TOKEN: ${{ github.token }}
+          KREPO: ${{ steps.cfg.outputs.repo }}
         run: |
-          TAG="munch-6.18-${KERNEL_SHA}-r${GITHUB_RUN_NUMBER}"
+          TAG="${KERNEL_SOURCE}-${KERNEL_SHA}-r${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" release/* \
             --draft \
-            --title "Munch 6.18 (${KERNEL_SHA}) · r${GITHUB_RUN_NUMBER}" \
-            --notes "Automated AnyKernel3 build from \`DeadlyShroud/kernel_munch-6.18\` (SukiSU-Nova + SUSFS v2.4.0 + KPM + SHA-512 module signing). Back up \`boot\`, \`vendor_boot\`, and \`dtbo\` before flashing."
+            --title "${KERNEL_SOURCE} (${KERNEL_SHA}) · r${GITHUB_RUN_NUMBER}" \
+            --notes "Automated AnyKernel3 build from \`${KREPO}\` (SukiSU-Nova + SUSFS v2.4.0 + KPM + SHA-512 module signing). Back up \`boot\`, \`vendor_boot\`, and \`dtbo\` before flashing."
