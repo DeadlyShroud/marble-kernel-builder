@@ -386,12 +386,23 @@ jobs:
           fi
           ZIP_NAME="${KERNEL_SOURCE}-${KTAG}-${KERNEL_SHA}-$(date -u +%Y%m%d-%H%M).zip"
 
-          git clone --depth=1 https://github.com/kvsnr113/AnyKernel3.git ak3pack
-          cp -v kernel/out/arch/arm64/boot/Image ak3pack/MUNCH-Image
-          cp -v kernel/out/arch/arm64/boot/dtb ak3pack/MUNCH-dtb
-          cp -v kernel/out/arch/arm64/boot/dtbo.img ak3pack/MUNCH-dtbo.img
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git ak3pack
+          cp -v ak3/anykernel.sh ak3pack/anykernel.sh
+          cp -v kernel/out/arch/arm64/boot/Image ak3pack/Image
+          cp -v kernel/out/arch/arm64/boot/dtb ak3pack/dtb
+          cp -v kernel/out/arch/arm64/boot/dtbo.img ak3pack/dtbo.img
+          # Guard vendor_ramdisk copy so split_boot/flash_boot never fails or touches untouched ramdisks
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("ak3pack/tools/ak3-core.sh")
+          text = p.read_text()
+          old = 'cp -f $AKHOME/$vndrname-new.cpio vendor_ramdisk/$vndrname.cpio;'
+          new = '[ -f "$AKHOME/$vndrname-new.cpio" ] && cp -f "$AKHOME/$vndrname-new.cpio" "vendor_ramdisk/$vndrname.cpio";'
+          assert old in text, "Expected vendor_ramdisk copy line not found in ak3-core.sh"
+          p.write_text(text.replace(old, new, 1))
+          PY
           sed -i "s/^kernel.string=.*/kernel.string=Munch ${KVER} (SukiSU-Nova+SUSFS+KPM) ${KERNEL_SHA}/" ak3pack/anykernel.sh
-          (cd ak3pack && zip -r9 "../release/${ZIP_NAME}" META-INF tools MUNCH-* anykernel.sh)
+          (cd ak3pack && zip -r9 "../release/${ZIP_NAME}" META-INF tools Image dtb dtbo.img anykernel.sh)
 
           sha256sum "release/${ZIP_NAME}" > "release/${ZIP_NAME}.sha256"
           echo "ZIP_NAME=${ZIP_NAME}" >> "$GITHUB_ENV"

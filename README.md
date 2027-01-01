@@ -9,9 +9,9 @@ GitHub Actions AnyKernel3 builder for **POCO F4 / Redmi K40S (`munch` / `munchin
   - **KProfiles `3.0.0`** (with `auto_kprofiles` via MI DRM notifier)
   - **Module signing flags**: `CONFIG_MODULES=y`, `# CONFIG_MODULE_FORCE_LOAD is not set`, `CONFIG_MODULE_UNLOAD=y`, `CONFIG_MODVERSIONS=y`, `CONFIG_MODULE_SIG=y`, `# CONFIG_MODULE_SIG_FORCE is not set`, `CONFIG_MODULE_SIG_ALL=y`, `CONFIG_MODULE_SIG_SHA512=y`, `CONFIG_MODULE_SIG_HASH="sha512"`
   - **Toolchain**: Neutron Clang `06092026` (+ `arm-linux-gnueabi-` compat binutils)
-  - **Packaging**: AnyKernel3 (`kvsnr113` layout: `MUNCH-Image`, `MUNCH-dtb`, `MUNCH-dtbo.img`)
+  - **Packaging**: AnyKernel3 (`osm0sis` upstream + custom `ak3/anykernel.sh` using `split_boot`/`flash_boot` only so `boot` and `vendor_boot` recovery ramdisks stay untouched)
 
-> **Backup warning:** Always back up `boot`, `vendor_boot`, and `dtbo` before flashing. `MUNCH-Image`, `MUNCH-dtb`, and `MUNCH-dtbo.img` in each zip must remain paired.
+> **Backup warning:** Always back up `boot`, `vendor_boot`, and `dtbo` before flashing. `Image`, `dtb`, and `dtbo.img` in each zip must remain paired.
 
 ## Usage
 Open **Actions → Build Munch Kernel (4.19) → Run workflow**, or trigger via CLI:
