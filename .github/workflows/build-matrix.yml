@@ -11,6 +11,7 @@ on:
         options:
           - "e404-4.19"
           - "e404-4.19-bpf"
+          - "noroi-4.19"
       source_ref:
         description: "Optional branch/tag/commit override (blank = preset default branch)"
         required: false

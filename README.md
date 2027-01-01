@@ -3,6 +3,7 @@
 GitHub Actions AnyKernel3 builder for **POCO F4 / Redmi K40S (`munch` / `munchin`)**, targeting:
 - **[`DeadlyShroud/xiaomi_sm8250_kernel_e404_fork`](https://github.com/DeadlyShroud/xiaomi_sm8250_kernel_e404_fork)** (`stable-beta`, preset `e404-4.19`)
 - **[`DeadlyShroud/xiaomi_sm8250_kernel_e404`](https://github.com/DeadlyShroud/xiaomi_sm8250_kernel_e404)** (`staging-bpf`, preset `e404-4.19-bpf`)
+- **[`DeadlyShroud/kernel_sm8250`](https://github.com/DeadlyShroud/kernel_sm8250)** (`stable`, preset `noroi-4.19`, FakeDreamer snowdrop, no SHA-512 module flags)
   - **Kernel**: SM8250 Linux `4.19` (`vendor/munch_defconfig`)
   - **SukiSU-Nova (`builtin`)** submodule
   - **SUSFS `v2.4.0`** (in-tree)

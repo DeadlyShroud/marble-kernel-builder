@@ -36,5 +36,24 @@
     "susfs_version": "v2.4.0",
     "supports_kpm": true,
     "notes": "POCO F4 / Redmi K40S (munch) E404 4.19 staging-bpf kernel (based on kvsnr113/xiaomi_sm8250_kernel_e404) with built-in SukiSU-Nova, SUSFS v2.4.0, KPM, KProfiles 3.0.0, A17 QPR2 BPF additions, and SHA-512 module signing."
+  },
+  "noroi-4.19": {
+    "display": "Re-Noroi Stable 4.19 (SukiSU-Nova + SUSFS v2.4.0 + KPM)",
+    "repo": "DeadlyShroud/kernel_sm8250",
+    "default_ref": "stable",
+    "kernel_version": "4.19",
+    "rom_label": "AOSP / MIUI / HyperOS",
+    "rom_family": "sm8250-4.19",
+    "defconfig_mode": "defconfig",
+    "base_defconfig": "vendor/munch_defconfig",
+    "config_fragments": [],
+    "cross_compile_compat": "arm-linux-gnueabi-",
+    "ak3_mode": "osm0sis",
+    "recommended_toolchain": "neutron-06092026",
+    "in_tree_ksu": true,
+    "ksu_flavor": "SukiSU-Nova (builtin)",
+    "susfs_version": "v2.4.0",
+    "supports_kpm": true,
+    "notes": "POCO F4 / Redmi K40S (munch) re-noroi 4.19 stable (FakeDreamer snowdrop) kernel with built-in SukiSU-Nova, SUSFS v2.4.0, KPM, KProfiles 3.0.0, BYPASS_CHARGING, PSI/MEMCG, and 90 Hz panel mode."
   }
 }

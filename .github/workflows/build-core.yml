@@ -324,6 +324,15 @@ jobs:
             MAKE_ARGS+=(CROSS_COMPILE_COMPAT="$COMPAT_CC")
           fi
           make "${MAKE_ARGS[@]}" -j"$(nproc)"
+          if [[ ! -s out/arch/arm64/boot/dtb ]]; then
+            if [[ ! -s out/arch/arm64/boot/dtb.img ]]; then
+              make "${MAKE_ARGS[@]}" -j"$(nproc)" dtb.img
+            fi
+            cp -v out/arch/arm64/boot/dtb.img out/arch/arm64/boot/dtb
+          fi
+          if [[ ! -s out/arch/arm64/boot/dtbo.img ]]; then
+            make "${MAKE_ARGS[@]}" -j"$(nproc)" dtbo.img
+          fi
           test -s out/arch/arm64/boot/Image
           test -s out/arch/arm64/boot/dtb
           test -s out/arch/arm64/boot/dtbo.img
