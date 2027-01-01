@@ -9,10 +9,12 @@ python3 -m json.tool config/kernel-sources.json >/dev/null
 python3 - <<'PY'
 import json
 data = json.load(open("config/kernel-sources.json", encoding="utf-8"))
-assert set(data.keys()) == {"e404-4.19"}, list(data.keys())
+assert set(data.keys()) == {"e404-4.19", "e404-4.19-bpf"}, list(data.keys())
 assert data["e404-4.19"]["repo"] == "DeadlyShroud/xiaomi_sm8250_kernel_e404_fork"
 assert data["e404-4.19"]["default_ref"] == "stable-beta"
-print("  OK: config/kernel-sources.json targets e404-4.19 only")
+assert data["e404-4.19-bpf"]["repo"] == "DeadlyShroud/xiaomi_sm8250_kernel_e404"
+assert data["e404-4.19-bpf"]["default_ref"] == "staging-bpf"
+print("  OK: config/kernel-sources.json targets e404-4.19 and e404-4.19-bpf")
 PY
 
 echo "==> Checking shell syntax..."

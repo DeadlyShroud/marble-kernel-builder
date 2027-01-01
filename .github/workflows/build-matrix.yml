@@ -10,8 +10,9 @@ on:
         default: "e404-4.19"
         options:
           - "e404-4.19"
+          - "e404-4.19-bpf"
       source_ref:
-        description: "Optional branch/tag/commit override (blank = stable-beta)"
+        description: "Optional branch/tag/commit override (blank = preset default branch)"
         required: false
         type: string
         default: ""
