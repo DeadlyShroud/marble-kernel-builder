@@ -380,8 +380,14 @@ jobs:
             git -C "$RUNNER_TEMP/kp-src" fetch --depth=1 origin "$KP_SHA"
             git -C "$RUNNER_TEMP/kp-src" checkout --detach FETCH_HEAD
             grep -q "#define SUKISU_KPM_ABI_VERSION ${KP_ABI}" "$RUNNER_TEMP/kp-src/kernel/patch/sukisu/supercall.h"
-            sed -i 's/-ffixed-x18/-ffixed-x18 -fno-stack-protector/' "$RUNNER_TEMP/kp-src/kernel/Makefile"
-            make -C "$RUNNER_TEMP/kp-src/kernel" TARGET_COMPILE=aarch64-linux-gnu- -j"$(nproc)" kpimg
+            # Build kpimg with upstream's bare-metal aarch64-none-elf toolchain so
+            # Ubuntu gcc defaults (-fPIE, -fstack-protector-strong, etc.) don't break kpimg.lds.
+            rm -rf "$RUNNER_TEMP/kp-tc"
+            mkdir -p "$RUNNER_TEMP/kp-tc"
+            curl -fsSL "https://armkeil.blob.core.windows.net/developer/Files/downloads/gnu/12.2.rel1/binrel/arm-gnu-toolchain-12.2.rel1-x86_64-aarch64-none-elf.tar.xz" | \
+              tar -xJ --strip-components=1 -C "$RUNNER_TEMP/kp-tc"
+            make -C "$RUNNER_TEMP/kp-src/kernel" TARGET_COMPILE="$RUNNER_TEMP/kp-tc/bin/aarch64-none-elf-" -j"$(nproc)" kpimg
+            rm -rf "$RUNNER_TEMP/kp-tc"
             mkdir -p "$RUNNER_TEMP/kp-src/tools/build"
             (
               export ANDROID=1
