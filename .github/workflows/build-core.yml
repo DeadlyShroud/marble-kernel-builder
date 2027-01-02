@@ -380,6 +380,7 @@ jobs:
             git -C "$RUNNER_TEMP/kp-src" fetch --depth=1 origin "$KP_SHA"
             git -C "$RUNNER_TEMP/kp-src" checkout --detach FETCH_HEAD
             grep -q "#define SUKISU_KPM_ABI_VERSION ${KP_ABI}" "$RUNNER_TEMP/kp-src/kernel/patch/sukisu/supercall.h"
+            sed -i 's/-ffixed-x18/-ffixed-x18 -fno-stack-protector/' "$RUNNER_TEMP/kp-src/kernel/Makefile"
             make -C "$RUNNER_TEMP/kp-src/kernel" TARGET_COMPILE=aarch64-linux-gnu- -j"$(nproc)" kpimg
             mkdir -p "$RUNNER_TEMP/kp-src/tools/build"
             (
