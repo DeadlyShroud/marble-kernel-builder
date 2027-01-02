@@ -27,7 +27,7 @@ echo "  OK: shell syntax valid"
 echo "==> Checking config/munch.env..."
 # shellcheck source=/dev/null
 source config/munch.env
-for v in SOURCE_PRESET_DEFAULT SOURCE_REPO_DEFAULT SOURCE_REF_DEFAULT NEUTRON_CLANG_URL KERNELPATCH_BASE_URL KPIMG_SHA256 KPTOOLS_SHA256; do
+for v in SOURCE_PRESET_DEFAULT SOURCE_REPO_DEFAULT SOURCE_REF_DEFAULT NEUTRON_CLANG_URL KERNELPATCH_REPO KERNELPATCH_SHA KERNELPATCH_ABI; do
   [[ -n "${!v:-}" ]] || { echo "FAIL: missing $v"; exit 1; }
 done
 echo "  OK: config/munch.env valid"

@@ -78,9 +78,9 @@ jobs:
           PY
           {
             echo "neutron_url=${NEUTRON_CLANG_URL}"
-            echo "kp_base=${KERNELPATCH_BASE_URL}"
-            echo "kpimg_sha256=${KPIMG_SHA256}"
-            echo "kptools_sha256=${KPTOOLS_SHA256}"
+            echo "kp_repo=${KERNELPATCH_REPO}"
+            echo "kp_sha=${KERNELPATCH_SHA}"
+            echo "kp_abi=${KERNELPATCH_ABI}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Install build dependencies
@@ -89,7 +89,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           PKGS=(
-            bc bison build-essential ccache curl dwarves flex git
+            bc bison build-essential ccache cmake curl dwarves flex git
             kmod libdw-dev libelf-dev libssl-dev lld python3 rsync tar unzip
             xz-utils zip zlib1g-dev zstd gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
           )
@@ -356,22 +356,47 @@ jobs:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-${{ inputs.kernel_source }}-${{ inputs.ksu }}-${{ inputs.kpm }}-${{ inputs.lto }}-${{ github.run_id }}
 
-      - name: Patch Image with KernelPatch (KPM)
+      - name: Cache KernelPatch (ABI v2)
+        if: inputs.ksu == 'on' && inputs.kpm == 'on' && steps.cfg.outputs.supports_kpm == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/kp-out
+          key: kp-abiv${{ steps.cfg.outputs.kp_abi }}-${{ steps.cfg.outputs.kp_sha }}
+
+      - name: Patch Image with KernelPatch (KPM ABI v2)
         if: inputs.ksu == 'on' && inputs.kpm == 'on' && steps.cfg.outputs.supports_kpm == 'true'
         env:
-          KP_BASE: ${{ steps.cfg.outputs.kp_base }}
-          KPIMG_SHA: ${{ steps.cfg.outputs.kpimg_sha256 }}
-          KPTOOLS_SHA: ${{ steps.cfg.outputs.kptools_sha256 }}
+          KP_REPO: ${{ steps.cfg.outputs.kp_repo }}
+          KP_SHA: ${{ steps.cfg.outputs.kp_sha }}
+          KP_ABI: ${{ steps.cfg.outputs.kp_abi }}
         run: |
           set -euo pipefail
-          curl -fsSL "${KP_BASE}/kpimg" -o "$RUNNER_TEMP/kpimg"
-          curl -fsSL "${KP_BASE}/kptools-linux" -o "$RUNNER_TEMP/kptools-linux"
-          echo "${KPIMG_SHA}  $RUNNER_TEMP/kpimg" | sha256sum -c -
-          echo "${KPTOOLS_SHA}  $RUNNER_TEMP/kptools-linux" | sha256sum -c -
-          chmod +x "$RUNNER_TEMP/kptools-linux"
-          "$RUNNER_TEMP/kptools-linux" -p -i kernel/out/arch/arm64/boot/Image -k "$RUNNER_TEMP/kpimg" -o kernel/out/arch/arm64/boot/Image.kpm
+          KP_OUT="$RUNNER_TEMP/kp-out"
+          mkdir -p "$KP_OUT"
+          if [[ ! -s "$KP_OUT/kpimg" || ! -x "$KP_OUT/kptools-linux" ]]; then
+            rm -rf "$RUNNER_TEMP/kp-src"
+            git init "$RUNNER_TEMP/kp-src"
+            git -C "$RUNNER_TEMP/kp-src" remote add origin "$KP_REPO"
+            git -C "$RUNNER_TEMP/kp-src" fetch --depth=1 origin "$KP_SHA"
+            git -C "$RUNNER_TEMP/kp-src" checkout --detach FETCH_HEAD
+            grep -q "#define SUKISU_KPM_ABI_VERSION ${KP_ABI}" "$RUNNER_TEMP/kp-src/kernel/patch/sukisu/supercall.h"
+            make -C "$RUNNER_TEMP/kp-src/kernel" TARGET_COMPILE=aarch64-linux-gnu- -j"$(nproc)" kpimg
+            mkdir -p "$RUNNER_TEMP/kp-src/tools/build"
+            (
+              export ANDROID=1
+              cd "$RUNNER_TEMP/kp-src/tools/build"
+              cmake ..
+              make -j"$(nproc)"
+            )
+            cp -f "$RUNNER_TEMP/kp-src/kernel/kpimg" "$KP_OUT/kpimg"
+            cp -f "$RUNNER_TEMP/kp-src/tools/build/kptools" "$KP_OUT/kptools-linux"
+            chmod +x "$KP_OUT/kptools-linux"
+            rm -rf "$RUNNER_TEMP/kp-src"
+          fi
+          ls -lh "$KP_OUT/kpimg" "$KP_OUT/kptools-linux"
+          "$KP_OUT/kptools-linux" -p -i kernel/out/arch/arm64/boot/Image -k "$KP_OUT/kpimg" -o kernel/out/arch/arm64/boot/Image.kpm
           mv kernel/out/arch/arm64/boot/Image.kpm kernel/out/arch/arm64/boot/Image
-          echo "KPM KernelPatch 0.14.0 applied cleanly."
+          echo "KPM KernelPatch (ABI v${KP_ABI} @ ${KP_SHA:0:9}) applied cleanly."
 
       - name: Package AnyKernel3 ZIP
         env:
@@ -380,6 +405,8 @@ jobs:
           KREPO: ${{ steps.cfg.outputs.repo }}
           KREF: ${{ steps.cfg.outputs.ref }}
           IN_TREE_KSU: ${{ steps.cfg.outputs.in_tree_ksu }}
+          KP_SHA: ${{ steps.cfg.outputs.kp_sha }}
+          KP_ABI: ${{ steps.cfg.outputs.kp_abi }}
         run: |
           set -euo pipefail
           rm -rf ak3pack release
@@ -424,7 +451,7 @@ jobs:
             echo "| Kernel | \`${KREPO}@${KREF}\` (\`${KERNEL_SHA}\`) |"
             echo "| SukiSU-Nova | \`${KSU_FEATURE}\` (\`${KSU_SHA}\`) |"
             echo "| SUSFS | \`v2.4.0\` (when \`ksu=on\`) |"
-            echo "| KPM | \`${KPM_FEATURE}\` (KernelPatch \`0.14.0\`) |"
+            echo "| KPM | \`${KPM_FEATURE}\` (KernelPatch ABI v${KP_ABI} \`${KP_SHA:0:9}\`) |"
             echo "| LTO | \`${LTO_MODE}\` |"
             echo "| Artifact | \`${ZIP_NAME}\` |"
             echo "| SHA-256 | \`$(awk '{print $1}' "release/${ZIP_NAME}.sha256")\` |"
